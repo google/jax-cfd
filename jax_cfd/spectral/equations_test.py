@@ -260,6 +260,24 @@ class EquationsTest2D(test_util.TestCase):
     self.assertLess(norms[2], norms[1])
     self.assertLess(norms[1], norms[0])
 
+  def test_navier_stokes_2d_smooth_false_skips_filter(self):
+    """smooth=False must leave the advection term unfiltered."""
+    n = 16
+    grid = grids.Grid((n, n), domain=((0, 2 * jnp.pi), (0, 2 * jnp.pi)))
+    x, y = jnp.meshgrid(2 * jnp.pi * jnp.arange(n) / n,
+                        2 * jnp.pi * jnp.arange(n) / n, indexing='ij')
+    # The modes (3, 0) and (4, 3) interact to put power in (7, 3), which sits
+    # outside the 2/3-rule passband, so smoothing removes it entirely.
+    vorticity_hat = jnp.fft.rfft2(jnp.cos(3 * x) + jnp.cos(4 * x + 3 * y))
+
+    unfiltered = spectral_equations.NavierStokes2D(
+        viscosity=0., grid=grid, smooth=False).explicit_terms(vorticity_hat)
+    filtered = spectral_equations.NavierStokes2D(
+        viscosity=0., grid=grid, smooth=True).explicit_terms(vorticity_hat)
+
+    self.assertAlmostEqual(float(unfiltered[7, 3].real) / n**2, -0.16, places=2)
+    self.assertAlmostEqual(float(filtered[7, 3].real) / n**2, 0., places=6)
+
   @parameterized.named_parameters(
       dict(
           testcase_name='_TaylorGreen_SemiImplicitNavierStokes',
